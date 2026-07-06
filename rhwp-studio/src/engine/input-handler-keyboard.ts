@@ -847,9 +847,14 @@ export function onKeyDown(this: any, e: KeyboardEvent): void {
       this.eventBus.emit('table-object-selection-changed', false);
       return;
     }
+    // Shift+방향키 → 표 크기 조절
+    if (e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      this.resizeTableProportional(e.key as 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight');
+      return;
+    }
     // 방향키 → 표 위치 이동
-    if (e.key === 'ArrowUp' || e.key === 'ArrowDown' ||
-        e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    if (!e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
       e.preventDefault();
       this.moveSelectedTable(e.key as 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight');
       return;
@@ -1054,7 +1059,22 @@ export function onKeyDown(this: any, e: KeyboardEvent): void {
         // Shift+Enter: 강제 줄바꿈 (문단 유지, 줄만 바꿈)
         this.executeOperation({ kind: 'command', command: new InsertLineBreakCommand(this.cursor.getPosition()) });
       } else if (inCell) {
-        this.executeOperation({ kind: 'command', command: new SplitParagraphInCellCommand(this.cursor.getPosition()) });
+        const pos = this.cursor.getPosition();
+        // 표의 첫 번째 셀의 맨 앞(0,0,0)에 커서가 있다면 표 바깥(위)에 새 문단을 생성합니다.
+        // HWP/Word 등에서 표가 문서 맨 앞에 있을 때 표 위에 내용을 입력할 수 있도록 하는 기능입니다.
+        if (pos.cellIndex === 0 && pos.cellParaIndex === 0 && pos.charOffset === 0 && (pos.cellPath?.length ?? 0) <= 1) {
+          const sec = pos.sectionIndex;
+          const ppi = pos.parentParaIndex;
+          if (ppi !== undefined) {
+            this.executeOperation({ kind: 'command', command: new SplitParagraphCommand({ sectionIndex: sec, paragraphIndex: ppi, charOffset: 0 }) });
+            try {
+              this.cursor.moveTo({ sectionIndex: sec, paragraphIndex: ppi, charOffset: 0 });
+              this.updateCaret();
+            } catch { /* ignore */ }
+            break;
+          }
+        }
+        this.executeOperation({ kind: 'command', command: new SplitParagraphInCellCommand(pos) });
       } else {
         this.executeOperation({ kind: 'command', command: new SplitParagraphCommand(this.cursor.getPosition()) });
       }
@@ -1338,6 +1358,28 @@ export function onCopy(this: any, e: ClipboardEvent): void {
     return;
   }
 
+  // 표 객체 선택 모드 → 표 복사
+  if (this.cursor.isInTableObjectSelection()) {
+    const ref = this.cursor.getSelectedTableRef();
+    if (ref) {
+      e.preventDefault();
+      try {
+        this.wasm.copyControl(ref.sec, ref.ppi, ref.ci);
+        const text = this.wasm.getClipboardText() || '[표]';
+        let html = '';
+        try { html = this.wasm.exportControlHtml(ref.sec, ref.ppi, ref.ci) || ''; } catch { /* 무시 */ }
+        const markedHtml = prepareRhwpInternalClipboardHtml(this, html, text);
+        if (e.clipboardData) {
+          if (text) e.clipboardData.setData('text/plain', text);
+          e.clipboardData.setData('text/html', markedHtml);
+        }
+      } catch (err) {
+        console.warn('[InputHandler] 표 복사 실패:', err);
+      }
+    }
+    return;
+  }
+
   if (!this.cursor.hasSelection()) return;
   e.preventDefault();
 
@@ -1403,6 +1445,21 @@ export function onCut(this: any, e: ClipboardEvent): void {
       this.eventBus.emit('picture-object-selection-changed', false);
       this.executeOperation({ kind: 'snapshot', operationType: 'cutObject', operation: (wasm: WasmBridge) => {
         deleteSelectedObject(wasm, ref);
+        return this.cursor.getPosition();
+      }});
+    }
+    return;
+  }
+
+  // 표 객체 선택 모드 → 표 잘라내기
+  if (this.cursor.isInTableObjectSelection()) {
+    const ref = this.cursor.getSelectedTableRef();
+    if (ref) {
+      this.onCopy(e); // 클립보드에 복사
+      this.cursor.moveOutOfSelectedTable();
+      this.eventBus.emit('table-object-selection-changed', false);
+      this.executeOperation({ kind: 'snapshot', operationType: 'cutTable', operation: (wasm: WasmBridge) => {
+        wasm.deleteTableControl(ref.sec, ref.ppi, ref.ci);
         return this.cursor.getPosition();
       }});
     }

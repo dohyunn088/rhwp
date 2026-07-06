@@ -38,17 +38,17 @@ fn path_tuples(hit: &Value) -> Vec<(usize, usize, usize)> {
         .collect()
 }
 
-fn first_copyable_char(doc: &HwpDocument) -> (u32, u32, String) {
+fn first_copyable_char(doc: &HwpDocument) -> (usize, usize, String) {
     let para_count = doc
         .get_paragraph_count(0)
-        .unwrap_or_else(|e| panic!("get_paragraph_count: {e:?}"));
+        .unwrap_or_else(|e| panic!("get_paragraph_count: {e:?}")) as usize;
     for para_idx in 0..para_count {
         let len = doc
-            .get_paragraph_length(0, para_idx)
-            .unwrap_or_else(|e| panic!("get_paragraph_length({para_idx}): {e:?}"));
+            .get_paragraph_length(0, para_idx as u32)
+            .unwrap_or_else(|e| panic!("get_paragraph_length({para_idx}): {e:?}")) as usize;
         for offset in 0..len {
             let text = doc
-                .get_text_range(0, para_idx, offset, 1)
+                .get_text_range(0, para_idx as u32, offset as u32, 1)
                 .unwrap_or_default();
             if text
                 .chars()
@@ -74,24 +74,23 @@ fn issue_1198_exam_social_internal_paste_uses_nested_cell_path() {
         "exam_social.hwp name field must remain a nested cell path: {hit}"
     );
 
-    let path_json = serde_json::to_string(&hit["cellPath"]).expect("cellPath json");
     let char_offset = hit["charOffset"].as_u64().unwrap_or(0) as usize;
     let (source_para, source_offset, expected) = first_copyable_char(&doc);
     let expected_chars = expected.chars().count();
 
-    doc.copy_selection(
+    doc.copy_selection_native(
         0,
         source_para,
         source_offset,
         source_para,
-        source_offset + expected_chars as u32,
+        source_offset + expected_chars,
     )
-    .unwrap_or_else(|e| panic!("copy_selection failed: {e:?}"));
-    assert_eq!(doc.get_clipboard_text(), expected);
+    .unwrap_or_else(|e| panic!("copy_selection_native failed: {e:?}"));
+    assert_eq!(doc.get_clipboard_text_native(), expected);
 
     let result_json = doc
-        .paste_internal_in_cell_by_path(0, 0, &path_json, char_offset as u32)
-        .unwrap_or_else(|e| panic!("paste_internal_in_cell_by_path failed: {e:?}"));
+        .paste_internal_in_cell_by_path_native(0, 0, &path, char_offset)
+        .unwrap_or_else(|e| panic!("paste_internal_in_cell_by_path_native failed: {e:?}"));
     let result: Value = serde_json::from_str(&result_json)
         .unwrap_or_else(|e| panic!("parse paste result `{result_json}`: {e}"));
     assert_eq!(result["ok"].as_bool(), Some(true), "{result_json}");
@@ -124,7 +123,6 @@ fn issue_1198_exam_social_html_paste_uses_nested_cell_path() {
         "exam_social.hwp name field must remain a nested cell path: {hit}"
     );
 
-    let path_json = serde_json::to_string(&hit["cellPath"]).expect("cellPath json");
     let char_offset = hit["charOffset"].as_u64().unwrap_or(0) as usize;
     let expected = "붙여넣기";
     let html = format!(
@@ -133,8 +131,8 @@ fn issue_1198_exam_social_html_paste_uses_nested_cell_path() {
     );
 
     let result_json = doc
-        .paste_html_in_cell_by_path(0, 0, &path_json, char_offset as u32, &html)
-        .unwrap_or_else(|e| panic!("paste_html_in_cell_by_path failed: {e:?}"));
+        .paste_html_in_cell_by_path_native(0, 0, &path, char_offset, &html)
+        .unwrap_or_else(|e| panic!("paste_html_in_cell_by_path_native failed: {e:?}"));
     let result: Value = serde_json::from_str(&result_json)
         .unwrap_or_else(|e| panic!("parse paste result `{result_json}`: {e}"));
     assert_eq!(result["ok"].as_bool(), Some(true), "{result_json}");

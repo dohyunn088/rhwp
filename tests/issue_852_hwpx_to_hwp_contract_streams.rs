@@ -95,7 +95,7 @@ fn form_01_keeps_nine_cfb_streams() {
     let actual: std::collections::BTreeSet<String> = cfb
         .walk()
         .filter(|e| e.is_stream())
-        .map(|e| e.path().to_string_lossy().into_owned())
+        .map(|e| e.path().to_string_lossy().replace('\\', "/"))
         .collect();
     let required = [
         "/FileHeader",

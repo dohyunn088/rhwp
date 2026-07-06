@@ -361,6 +361,13 @@ export function finishImagePlacement(this: any, e: MouseEvent): void {
 export function moveSelectedTable(this: any, key: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'): void {
   const ref = this.cursor.getSelectedTableRef();
   if (!ref) return;
+  
+  let isTreatAsChar = false;
+  try {
+    const props = JSON.parse(this.wasm.getTableProperties(ref.sec, ref.ppi, ref.ci));
+    if (props.treatAsChar) isTreatAsChar = true;
+  } catch { /* ignore */ }
+  if (isTreatAsChar) return;
 
   const step = Math.round(this.gridStepMm * 7200 / 25.4); // mm → HWPUNIT
   let deltaH = 0;
@@ -448,6 +455,23 @@ export function updateMoveDrag(this: any, e: MouseEvent): void {
   // 이전 위치와의 차이를 HWPUNIT으로 변환 (1px = 7200/96 = 75 HWPUNIT)
   const deltaXpx = px - this.moveDragState.lastPageX;
   const deltaYpx = py - this.moveDragState.lastPageY;
+
+  let isTreatAsChar = false;
+  try {
+    const ref = this.moveDragState.tableRef;
+    if (ref) {
+      const props = JSON.parse(this.wasm.getTableProperties(ref.sec, ref.ppi, ref.ci));
+      if (props.treatAsChar) isTreatAsChar = true;
+    }
+  } catch { /* ignore */ }
+
+  if (isTreatAsChar) {
+    // treat_as_char 표는 마우스 이동 막음
+    this.moveDragState.lastPageX = px;
+    this.moveDragState.lastPageY = py;
+    return;
+  }
+
   const deltaH = Math.round(deltaXpx * 75);
   const deltaV = Math.round(deltaYpx * 75);
 
